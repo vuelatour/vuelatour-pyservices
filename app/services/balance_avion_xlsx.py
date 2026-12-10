@@ -6042,6 +6042,27 @@ _RESUMEN_BLOQUE_EMPRESA = (
     "Al final de la hoja 'balance': bloque VUELATOUR (empresa) — participación "
     "como socia, ingresos y egresos propios, otros gastos, tienda y su RESULTADO."
 )
+# LA TIENDA APARTE (10-dic-2026; pedido del cliente: llevar la tienda de
+# refacciones «como si fuera otra empresa», Air Shop). Con la bandera ADITIVA
+# `empresa.tienda_aparte` el bloque VUELATOUR (en dólares y en pesos) NO pinta
+# la fila de la tienda —tampoco deja el renglón vacío—, el RESULTADO va sin
+# ese término y el pie ABRE con `_NOTA_EMPRESA_TIENDA_APARTE` (ocupa el
+# renglón que dejó la fila: el resto del pie no se mueve); el pie fijo de
+# respaldo pierde `_FRASE_TIENDA_PIE_EMPRESA` y la línea del RESUMEN ya no
+# nombra la tienda. El API deja de mandar `inventario` en el general: la hoja
+# de respaldo 'refacciones' lleva la nota del libro individual (no promete
+# COSTO / VENTA / GANANCIA, que ya no viajan) y el índice del RESUMEN la
+# nombra a ella. Sin la bandera, todo byte a byte.
+_NOTA_EMPRESA_TIENDA_APARTE = (
+    "La tienda (Air Shop) lleva su propio balance: su utilidad y sus compras "
+    "ya no entran en este resultado."
+)
+_FRASE_TIENDA_PIE_EMPRESA = " Tienda = margen de las salidas de inventario."
+_RESUMEN_BLOQUE_EMPRESA_TIENDA_APARTE = (
+    "Al final de la hoja 'balance': bloque VUELATOUR (empresa) — participación "
+    "como socia, ingresos y egresos propios, otros gastos y su RESULTADO."
+)
+_RESUMEN_HOJA_REFACCIONES_TIENDA_APARTE = "'refacciones' (refacciones cargadas a cada avión)"
 # Caracteres que caben en la columna A (ancho 46) de la hoja 'balance' con
 # etiquetas en MAYÚSCULAS: arriba de eso la etiqueta se envuelve.
 _ANCHO_ETIQUETA_BALANCE = 40
@@ -6112,6 +6133,21 @@ def _base_nota_empresa(
     return base_om + (regla_empresa.format(regla=regla_vigente) if regla_vigente else "")
 
 
+def _tienda_aparte(req: BalanceGeneralRequest) -> bool:
+    """¿La tienda (Air Shop) lleva su propio balance? Bandera ADITIVA del
+    bloque `empresa` (10-dic-2026); sin bloque o sin ella, el libro de
+    siempre."""
+    return req.empresa is not None and req.empresa.tienda_aparte
+
+
+def _pie_fijo_empresa(base: str, *, tienda_aparte: bool) -> str:
+    """Pie de RESPALDO del bloque VUELATOUR (payload sin `nota`) con la base
+    de 'otros movimientos' del periodo; con la tienda aparte, sin la frase
+    que la explica. Fuente única del bloque en dólares y del de pesos."""
+    texto = _NOTA_BLOQUE_EMPRESA.replace(_NOTA_EMPRESA_BASE, base)
+    return texto.replace(_FRASE_TIENDA_PIE_EMPRESA, "") if tienda_aparte else texto
+
+
 def _bloque_empresa(
     ws: Worksheet,
     emp: BalanceEmpresaBloque,
@@ -6160,6 +6196,10 @@ def _bloque_empresa(
     de cada vuelo y los egresos propios su COSTO REAL: etiquetas
     `_EMPRESA_INGRESOS_AFAC_VUELO` / `_EMPRESA_PAGOS_AFAC_VUELO` y la base
     del pie suma `_EMPRESA_AFAC_POR_VUELO`.
+    Con `emp.tienda_aparte` (10-dic-2026, la tienda —Air Shop— lleva su
+    propio balance): sin la fila de la tienda, RESULTADO = ROUND(part +
+    ingresos − pagos − otros, 2) y el pie abre con
+    `_NOTA_EMPRESA_TIENDA_APARTE`.
     Devuelve la siguiente fila libre."""
     t = ws.cell(row=row, column=1, value=_EMPRESA_TITULO)
     t.font = Font(bold=True, size=12, color="FFFFFF")
@@ -6244,13 +6284,18 @@ def _bloque_empresa(
     monto(row, formula_otros, emp.otros_gastos_empresa_usd, nota=nota_otros)
     row += 1
 
-    fila_tienda = row
-    etiqueta(row, _EMPRESA_TIENDA)
-    nota_tienda = _NOTA_EMPRESA_TIENDA + (
-        f" ({_tc_txt(emp.tc_promedio)})" if emp.tc_promedio is not None else ""
-    )
-    monto(row, None, emp.tienda_utilidad_usd, nota=nota_tienda)
-    row += 1
+    # Con la tienda aparte (`tienda_aparte`) la fila no se pinta ni deja
+    # renglón, y el RESULTADO va sin su término.
+    fila_tienda: int | None = None
+    if not emp.tienda_aparte:
+        fila_tienda = row
+        etiqueta(row, _EMPRESA_TIENDA)
+        nota_tienda = _NOTA_EMPRESA_TIENDA + (
+            f" ({_tc_txt(emp.tc_promedio)})" if emp.tc_promedio is not None else ""
+        )
+        monto(row, None, emp.tienda_utilidad_usd, nota=nota_tienda)
+        row += 1
+    termino_tienda = f"+B{fila_tienda}" if fila_tienda is not None else ""
 
     # (+) VUELOS CON AVIONES EXTERNOS (API 0.0.112, invariante 112 del API):
     # la utilidad = ROUND(ingreso − gastos, 2) de las dos filas de detalle y
@@ -6280,7 +6325,7 @@ def _bloque_empresa(
     res = emp.resultado_usd
     monto(
         row,
-        f"ROUND(B{fila_part}+B{fila_ing}-B{fila_pag}-B{fila_otros}+B{fila_tienda}{termino_ext},2)",
+        f"ROUND(B{fila_part}+B{fila_ing}-B{fila_pag}-B{fila_otros}{termino_tienda}{termino_ext},2)",
         res,
         bold=True,
         color=None if res is None else (GREEN if res >= 0 else RED),
@@ -6289,7 +6334,8 @@ def _bloque_empresa(
     row += 2
 
     # Pie: la `nota` del API (base de cada línea con sus números) + la base
-    # de 'otros movimientos'; sin `nota`, el pie fijo completo.
+    # de 'otros movimientos'; sin `nota`, el pie fijo completo. Con la tienda
+    # aparte, primero la nota corta que lo dice (justo bajo el RESULTADO).
     base = _base_nota_empresa(
         regla_vigente,
         cubre_avion=cubre_avion,
@@ -6298,10 +6344,11 @@ def _bloque_empresa(
         afac_en_filas=afac_en_filas,
         afac_por_vuelo=afac_por_vuelo,
     )
+    textos = [_NOTA_EMPRESA_TIENDA_APARTE] if emp.tienda_aparte else []
     if emp.nota:
-        textos = [emp.nota, base]
+        textos += [emp.nota, base]
     else:
-        textos = [_NOTA_BLOQUE_EMPRESA.replace(_NOTA_EMPRESA_BASE, base)]
+        textos.append(_pie_fijo_empresa(base, tienda_aparte=emp.tienda_aparte))
     if emp.externos is not None and emp.externos.nota:
         textos.append(emp.externos.nota)
     for texto in textos:
@@ -6898,7 +6945,10 @@ def _bloque_empresa_pesos(
     `es_empresa`), 2); OTROS GASTOS = TOTAL MXN de 'otros gastos' (A5);
     RESULTADO = ROUND(part + ingresos − egresos − otros + tienda, 2) en las
     dos columnas. Pie: la `nota_pesos` del API, la `nota` de siempre
-    (explica la columna USD) y la base de 'otros movimientos'."""
+    (explica la columna USD) y la base de 'otros movimientos'. Con
+    `emp.tienda_aparte` (10-dic-2026), como en dólares: sin la fila de la
+    tienda ni su término en el RESULTADO, y el pie abre con
+    `_NOTA_EMPRESA_TIENDA_APARTE`."""
     t = ws.cell(row=row, column=1, value=_EMPRESA_TITULO)
     t.font = Font(bold=True, size=12, color="FFFFFF")
     t.fill = PatternFill("solid", fgColor=NAVY)
@@ -7009,20 +7059,24 @@ def _bloque_empresa_pesos(
     )
     row += 1
 
-    fila_tienda = row
-    _etiqueta_fila_pesos(ws, row, _etiqueta_pesos(_EMPRESA_TIENDA))
-    # Sin hoja 'inventario' el API manda la tienda en null y la cuenta como
-    # 0 en el RESULTADO: celda vacía (como en dólares), no «—».
-    montos(
-        row,
-        None,
-        emp.tienda_utilidad_mxn,
-        None,
-        emp.tienda_utilidad_usd,
-        nota=_NOTA_EMPRESA_TIENDA_PESOS,
-        nota_sin=None,
-    )
-    row += 1
+    # Con la tienda aparte (`tienda_aparte`) la fila no se pinta ni deja
+    # renglón, y el RESULTADO va sin su término.
+    fila_tienda: int | None = None
+    if not emp.tienda_aparte:
+        fila_tienda = row
+        _etiqueta_fila_pesos(ws, row, _etiqueta_pesos(_EMPRESA_TIENDA))
+        # Sin hoja 'inventario' el API manda la tienda en null y la cuenta como
+        # 0 en el RESULTADO: celda vacía (como en dólares), no «—».
+        montos(
+            row,
+            None,
+            emp.tienda_utilidad_mxn,
+            None,
+            emp.tienda_utilidad_usd,
+            nota=_NOTA_EMPRESA_TIENDA_PESOS,
+            nota_sin=None,
+        )
+        row += 1
 
     # (+) VUELOS CON AVIONES EXTERNOS (API 0.0.112, invariante 112 del API):
     # la utilidad = ROUND(ingreso − gastos, 2) de las dos filas de detalle
@@ -7076,10 +7130,11 @@ def _bloque_empresa_pesos(
     res = emp.resultado_mxn
 
     def resultado(letra: str) -> str:
+        termino_tienda = f"+{letra}{fila_tienda}" if fila_tienda is not None else ""
         termino_ext = f"+{letra}{fila_ext}" if fila_ext is not None else ""
         return (
             f"ROUND({letra}{fila_part}+{letra}{fila_ing}-{letra}{fila_pag}"
-            f"-{letra}{fila_otros}+{letra}{fila_tienda}{termino_ext},2)"
+            f"-{letra}{fila_otros}{termino_tienda}{termino_ext},2)"
         )
 
     montos(
@@ -7104,7 +7159,9 @@ def _bloque_empresa_pesos(
         afac_en_filas=afac_en_filas,
         afac_por_vuelo=afac_por_vuelo,
     )
-    textos: list[str] = []
+    # Con la tienda aparte, primero la nota corta que lo dice (justo bajo el
+    # RESULTADO), como en dólares.
+    textos: list[str] = [_NOTA_EMPRESA_TIENDA_APARTE] if emp.tienda_aparte else []
     if emp.nota_pesos:
         textos.append(emp.nota_pesos)
     if emp.externos is not None and emp.externos.nota:
@@ -7112,7 +7169,7 @@ def _bloque_empresa_pesos(
     if emp.nota:
         textos += [_PREFIJO_NOTA_EMPRESA_USD + emp.nota, base]
     else:
-        textos.append(_NOTA_BLOQUE_EMPRESA.replace(_NOTA_EMPRESA_BASE, base))
+        textos.append(_pie_fijo_empresa(base, tienda_aparte=emp.tienda_aparte))
     for texto in textos:
         _pinta_nota_envuelta(ws, row, texto, 4, _ANCHO_HOJA_BALANCE_PESOS)
         row += 1
@@ -7252,7 +7309,9 @@ _NOTA_REFACCIONES = (
 # Solo se pinta en el FALLBACK del general (payload SIN `inventario`, API
 # anterior al 30-ago-2026, que costeaba FIFO): por eso conserva «costo FIFO».
 # Con el API 0.0.36 (último precio) el general siempre trae `inventario` y
-# esta hoja ya no existe.
+# esta hoja ya no existe. Con la tienda aparte (10-dic-2026,
+# `empresa.tienda_aparte`) la hoja vuelve, pero con `_NOTA_REFACCIONES`: el
+# costo y la venta de cada salida ya no viajan.
 _NOTA_REFACCIONES_GENERAL = (
     _NOTA_REFACCIONES + " En este Balance general cada fila trae además COSTO VUELATOUR "
     "(costo FIFO de la salida), VENTA AL AVIÓN (lo cargado al avión) y "
@@ -8294,6 +8353,23 @@ def _hoja_resumen_general(
     costo_salidas = (
         "costo al último precio de compra" if _es_ultimo_precio(req.inventario) else "costo FIFO"
     )
+    # LA TIENDA APARTE (10-dic-2026, `empresa.tienda_aparte`): sin la hoja
+    # 'inventario' (el API ya no la manda) el índice nombra la de respaldo,
+    # 'refacciones', y la línea del bloque VUELATOUR va sin «tienda». Sin la
+    # bandera, los textos de siempre.
+    tienda_aparte = _tienda_aparte(req)
+    hoja_tienda = (
+        _RESUMEN_HOJA_REFACCIONES_TIENDA_APARTE
+        if tienda_aparte and req.inventario is None
+        else (
+            "'inventario' "
+            "(tiendita: resumen por ítem del periodo + detalle de salidas con "
+            f"{costo_salidas} vs venta al avión)"
+        )
+    )
+    linea_empresa = (
+        _RESUMEN_BLOQUE_EMPRESA_TIENDA_APARTE if tienda_aparte else _RESUMEN_BLOQUE_EMPRESA
+    )
     # Banderas de 'otros movimientos' (fragmento del pago al vendedor y, con
     # el API 0.0.73, la frase «cubierto por el avión» sin provisión).
     om_general = req.consolidado.otros_movimientos if req.consolidado is not None else None
@@ -8333,15 +8409,14 @@ def _hoja_resumen_general(
         "parte repartida a mano) y PERMISOS por avión vive en el libro "
         "INDIVIDUAL de cada avión (Reportes › Balance por avión); aquí "
         "restan igual en la hoja 'balance' (indirectos y reparto manual en "
-        "una sola fila). Hojas propias de este libro: 'inventario' "
-        "(tiendita: resumen por ítem del periodo + detalle de salidas con "
-        f"{costo_salidas} vs venta al avión), 'otros gastos' (gastos de la EMPRESA "
+        f"una sola fila). Hojas propias de este libro: {hoja_tienda}, "
+        "'otros gastos' (gastos de la EMPRESA "
         "sin avión ni vuelo, fuera de toda cascada por avión) y 'repartidos "
         "a aviones' (la parte de esos gastos asignada a mano a cada avión; "
         "en el libro individual va dentro de su hoja 'Gastos Indirectos').",
         # Bloque «VUELATOUR (empresa)» (6-oct-2026): solo con `empresa`; sin
         # él el RESUMEN es el de siempre.
-        *((_RESUMEN_BLOQUE_EMPRESA,) if req.empresa is not None else ()),
+        *((linea_empresa,) if req.empresa is not None else ()),
     ):
         ws.cell(row=row, column=1, value=nota).font = Font(color=MUTED, size=9, italic=True)
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=12)
@@ -9312,7 +9387,10 @@ def construir_balance_general(req: BalanceGeneralRequest) -> Workbook:
         # general (el libro INDIVIDUAL conserva la suya; la cascada de
         # 'balance' no cambia — la hoja era informativa). Fallback: un API
         # viejo sin `inventario` sigue pintando "refacciones" como antes
-        # (skew tolerante).
+        # (skew tolerante). Con la tienda aparte (10-dic-2026,
+        # `empresa.tienda_aparte`) el API ya no manda `inventario` ni el
+        # costo / venta de cada salida: esta hoja es la de siempre con la
+        # nota del libro individual, que no promete esas columnas.
         if req.inventario is not None:
             _hoja_inventario(wb.create_sheet("inventario"), req.inventario, cons.refacciones, cons)
         elif cons.refacciones is not None:
@@ -9321,7 +9399,7 @@ def construir_balance_general(req: BalanceGeneralRequest) -> Workbook:
                 "Refacciones",
                 cons.refacciones,
                 cons,
-                nota=_NOTA_REFACCIONES_GENERAL,
+                nota=_NOTA_REFACCIONES if _tienda_aparte(req) else _NOTA_REFACCIONES_GENERAL,
                 maestra=maestra,
                 usd_por_gasto=upg,
             )

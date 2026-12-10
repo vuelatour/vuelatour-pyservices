@@ -2847,6 +2847,13 @@ class BalanceEmpresaBloque(BaseModel):
     # del API), ADITIVA: solo viaja con libro EXTERNOS en el periodo. None
     # (API previo o mes sin externos) ⇒ el bloque de siempre, byte a byte.
     externos: BalanceEmpresaExternos | None = None
+    # LA TIENDA APARTE (10-dic-2026), ADITIVA. Pedido del cliente: la tienda
+    # de refacciones se lleva «como si fuera otra empresa» (Air Shop, con su
+    # propio balance). True ⇒ el bloque NO pinta la fila de la utilidad de la
+    # tienda ni la suma en el RESULTADO (el API ya manda `resultado_*` sin
+    # ella y deja de mandar `inventario` en el general) y el pie lo dice.
+    # False / ausente (API previo) ⇒ el bloque de siempre, byte a byte.
+    tienda_aparte: bool = False
 
     @field_validator("participaciones", mode="before")
     @classmethod
@@ -2859,6 +2866,12 @@ class BalanceEmpresaBloque(BaseModel):
     def _nota_pesos_liberal(cls, v: Any) -> str | None:
         """Texto informativo: blanco o no-texto ⇒ None (jamás un 422)."""
         return _texto_liberal(v)
+
+    @field_validator("tienda_aparte", mode="before")
+    @classmethod
+    def _tienda_aparte_liberal(cls, v: Any) -> bool:
+        """Solo un `true` JSON la enciende; null u otra cosa ⇒ False."""
+        return bandera_liberal(v)
 
 
 # Variantes del libro de flota (6-oct-2026, API 0.0.64). Pedido del cliente:

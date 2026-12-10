@@ -466,6 +466,25 @@ Reglas de este microservicio (FastAPI, Python 3.12).
   `tests/test_balance_empresa_vuelatour.py` (payload con la forma REAL del
   API y espía del registro de `xlsx_formulas`: una fórmula degradada deja
   el mismo número y solo el registro la delata).
+- **La tienda aparte: «Air Shop» lleva su propio balance** (10-dic-2026,
+  API 0.0.159, invariante 153 del API; pedido: «lo de la tienda debemos
+  aislarlo como si fuera un módulo de otra empresa completamente aparte»).
+  Bandera ADITIVA `empresa.tienda_aparte` (`BalanceEmpresaBloque`, validador
+  liberal: solo un `true` JSON la enciende). Con ella el bloque VUELATOUR,
+  en dólares (`_bloque_empresa`) y en pesos (`_bloque_empresa_pesos`), **no
+  pinta la fila de la tienda ni deja el renglón vacío**, el RESULTADO es
+  `ROUND(part+ing−pag−otros[+ext],2)` y el pie ABRE con
+  `_NOTA_EMPRESA_TIENDA_APARTE` (el API ya no nombra la tienda en `nota` ni
+  en `nota_pesos`: la frase vive SOLO aquí, no repetirla allá). El API deja
+  de mandar `inventario` en el general y el costo / venta de cada salida:
+  vuelve la hoja de respaldo 'refacciones' con `_NOTA_REFACCIONES` (la del
+  libro individual; lo cargado a cada avión sigue siendo costo del avión) y
+  el RESUMEN nombra esa hoja y ya no dice «tienda» en la línea del bloque.
+  Los números los calcula el API (`resultado_*` llega sin la tienda): si
+  llegaran con ella, la fórmula no reproduce el número y `xlsx_formulas` la
+  degrada a valor. **Sin la bandera ⇒ libro byte-idéntico** (17 libros
+  comparados miembro a miembro contra HEAD abc8a03; 4 huellas congeladas).
+  Tests: `tests/test_balance_tienda_aparte.py`.
 - **Nota «cómo se cobró» en cada parcialidad del balance** (6-oct-2026,
   API 0.0.60; pedido: «al lado de la columna STATUS, si ya se pagó, que
   venga cómo se cobró, quién lo cobró y a qué cuenta», y luego «mejor,
