@@ -13,6 +13,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from app.schemas.tabla import TablaColumna, TablaHoja, TablaXlsxRequest
+from app.services import libro_json
 
 # Excel prohíbe estos caracteres en el NOMBRE de la hoja (no en las celdas):
 # un titulo como "Gastos por avión / categoría" tronaba el export completo.
@@ -71,7 +72,11 @@ def _ancho_columna(c: TablaColumna, col_idx: int,
     return max(ancho, min(largo + 2, ANCHO_TEXTO_MAX))
 
 
-def render_tabla_xlsx(req: TablaXlsxRequest) -> bytes:
+def construir_tabla(req: TablaXlsxRequest) -> Workbook:
+    """El libro openpyxl de la tabla, SIN guardar (11-dic-2026): lo comparten
+    `render_tabla_xlsx` (el .xlsx que se descarga) y `libro_tabla` (el JSON de
+    la vista en pantalla). Un solo armado: lo que se ve en pantalla es lo que
+    se descargaría."""
     wb = Workbook()
     ws = wb.active
     if req.hojas:
@@ -93,10 +98,28 @@ def render_tabla_xlsx(req: TablaXlsxRequest) -> bytes:
     else:
         ws.title = sheet_title(req.titulo)
         _render_hoja(ws, req)
+    return wb
 
+
+def render_tabla_xlsx(req: TablaXlsxRequest) -> bytes:
     buf = BytesIO()
-    wb.save(buf)
+    construir_tabla(req).save(buf)
     return buf.getvalue()
+
+
+def libro_tabla(
+    req: TablaXlsxRequest, *, archivo: str | None = None, generado: str | None = None
+) -> dict:
+    """La MISMA tabla como JSON para verla en pantalla (11-dic-2026; primer
+    uso: el Balance de Air Shop). Sale del mismo libro que `render_tabla_xlsx`
+    (`construir_tabla`): mismas hojas, mismos números, mismos formatos.
+    Contrato en `libro_json` (versión 1); aquí no se calcula nada."""
+    return libro_json.exportar_libro(
+        construir_tabla(req),
+        titulo=req.titulo,
+        archivo=archivo,
+        generado=generado,
+    )
 
 
 def _render_hoja(ws, req: TablaHoja | TablaXlsxRequest) -> None:

@@ -12,7 +12,7 @@ from app.schemas.reportes import (
     ReciboPdfRequest,
     ReporteVueloRequest,
 )
-from app.schemas.tabla import TablaXlsxRequest
+from app.schemas.tabla import TablaLibroRequest, TablaXlsxRequest
 from app.schemas.zip import ZipRequest
 from app.security import require_internal_token
 from app.services.balance_avion_xlsx import (
@@ -29,7 +29,7 @@ from app.services.reparto_pdf import render_reparto_pdf
 from app.services.reparto_xlsx import render_reparto_xlsx
 from app.services.reporte_vuelo_pdf import render_reporte_vuelo_pdf
 from app.services.reporte_vuelo_xlsx import render_reporte_vuelo_xlsx
-from app.services.tabla_xlsx import render_tabla_xlsx
+from app.services.tabla_xlsx import libro_tabla, render_tabla_xlsx
 from app.services.zip_service import render_zip
 
 router = APIRouter(
@@ -74,6 +74,15 @@ def tabla_xlsx(payload: TablaXlsxRequest) -> Response:
         media_type=XLSX_MEDIA,
         headers={"Content-Disposition": 'attachment; filename="reporte.xlsx"'},
     )
+
+
+@router.post("/tabla-libro")
+def tabla_libro(payload: TablaLibroRequest) -> dict:
+    """La MISMA tabla de `/tabla-xlsx` como JSON para verla EN PANTALLA como
+    hoja de cálculo (11-dic-2026; primer uso: el Balance de Air Shop). Mismo
+    payload más `archivo` (el nombre de la descarga) y `generado`; contrato
+    en `libro_json`. Aquí SOLO se pinta: los números son los del API."""
+    return libro_tabla(payload, archivo=payload.archivo, generado=payload.generado)
 
 
 @router.post("/cardex-libro-xlsx")

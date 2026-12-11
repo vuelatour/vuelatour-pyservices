@@ -2879,6 +2879,29 @@ UNITARIO MXN» /
 - `tabla-xlsx` acepta `hojas` (ADITIVO): una pestaña por hoja con su propia
   tabla (auditoría Paywise: Cotejo / Paywise sin cobro / Cobros sin
   Paywise); sin `hojas` el render es idéntico.
+- **La tabla genérica también se ve EN PANTALLA: `POST /pdf/tabla-libro`**
+  (11-dic-2026, API 0.0.161, invariante 154 del API; pedido con la captura
+  de Air Shop → Balance: «en la tienda, en el balance, falta la vista como
+  en excel como se ve en los otros balances»). El Excel de la tienda no
+  tiene armador propio: es el export genérico con cuatro `hojas` (Resumen,
+  Ventas, Gastos, Inventario). `tabla_xlsx` se partió igual que los
+  balances: `construir_tabla(req)` (openpyxl SIN guardar, el cuerpo de
+  siempre), `render_tabla_xlsx(req)` = guardar ESE libro (byte a byte el de
+  antes: `test_render_sigue_saliendo_de_construir_tabla`) y
+  `libro_tabla(req, archivo=, generado=)` =
+  `libro_json.exportar_libro(construir_tabla(req), titulo=req.titulo, …)`.
+  La ruta recibe `TablaLibroRequest` = `TablaXlsxRequest` + `archivo` y
+  `generado` (opcionales; son del API y solo se copian a la raíz del libro
+  JSON); `/pdf/tabla-xlsx` no cambió y tolera esas dos llaves de más.
+  **Regla: lo que se ve es lo que se descarga** — jamás un segundo armador
+  para la pantalla: un cambio de la tabla se hace en `construir_tabla` y
+  sale en los dos. Sirve para CUALQUIER export de `tabla-xlsx` (no solo la
+  tienda). Orden de despliegue: pyservices ANTES del API 0.0.161 (al revés,
+  la vista en pantalla responde 404 hasta que llegue; la descarga no se
+  entera). Tests: `tests/test_tabla_libro.py` (el JSON contra el .xlsx real
+  hoja por hoja —valores, combinadas, paneles congelados—, las 8 llaves de
+  la raíz, el dinero con el texto de Excel y vacíos que no son 0, una sola
+  hoja, las dos rutas con token y esquema aditivo).
 - Estado de cuenta BANCARIO tolerante (15-sep-2026): `_leer_tabla` ya no
   supone que el encabezado está en la fila 0 ni que el CSV es UTF-8 con
   comas. `_filas_crudas` lee TODAS las filas (CSV con el módulo `csv` —

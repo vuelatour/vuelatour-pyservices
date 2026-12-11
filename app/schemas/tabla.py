@@ -53,3 +53,13 @@ class TablaXlsxRequest(BaseModel):
     # ADITIVO: varias hojas en el mismo libro. Con `hojas`, la tabla raíz NO
     # se pinta (solo nombra el libro); sin ellas, render idéntico al de siempre.
     hojas: list[TablaHoja] | None = None
+
+
+class TablaLibroRequest(TablaXlsxRequest):
+    """La MISMA tabla, pedida como libro para verla EN PANTALLA (11-dic-2026,
+    `POST /pdf/tabla-libro`). `archivo` = el nombre con el que se descargaría
+    el .xlsx y `generado` = cuándo se armó: los dos son del API y aquí solo se
+    copian a la raíz del libro JSON. Sin ellos, la tabla de siempre."""
+
+    archivo: str | None = None
+    generado: str | None = None
