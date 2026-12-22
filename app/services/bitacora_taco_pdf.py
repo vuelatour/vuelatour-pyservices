@@ -5,9 +5,16 @@ Réplica del formato manual del equipo (hojas "Imprimir planeador" y
 tacómetro inicial, horas voladas, tacómetro final y la ruta en minúsculas.
 El API manda UNA tira por bitácora física (planeador, motor, hélice) con el
 tiempo acumulado del componente YA derivado de su base capturada — aquí solo
-se pinta: cada tira en su propia página, angosta a propósito para recortarla
-y pegarla en el libro que le toca. Los tiempos de planeador, motor y hélice
-suelen ser distintos aunque compartan tacómetro, fechas y rutas.
+se pinta: cada tira en su propia página, para recortarla y pegarla en el libro
+que le toca. Los tiempos de planeador, motor y hélice suelen ser distintos
+aunque compartan tacómetro, fechas y rutas.
+
+La tira ocupa TODO el ancho útil de la hoja y lo que sobra se lo lleva RUTA,
+que va en UNA línea (22-dic-2026, pedido de la oficina con la foto de su
+Excel: «adecuar el apartado de la ruta… para que sea más amplio y no desfase
+los demás renglones»). Antes la tira medía 520 px (440 sin tiempos) y a RUTA
+le quedaban ~70 px: «cun-sobrevuelo-cun» se partía en tres líneas y los
+renglones salían de distinto alto. Ver ``_RUTA_UNA_LINEA``.
 
 Compatibilidad: sigue aceptando el payload LEGADO (``formato`` + ``filas``
 planas con ``helice_*``) porque pyservices se despliega ANTES que el API; se
@@ -23,6 +30,16 @@ from app.schemas.reportes import BitacoraTacoRequest, BitacoraTira, BitacoraTira
 _NAVY = "#102a43"
 _CANCUN = ZoneInfo("America/Cancun")
 _SIN_FILAS = "Sin vuelos con tacómetro en el periodo"
+
+# Caracteres de RUTA que caben en UNA línea a 10 px, por número de columnas de
+# la tira. Medido en Chrome con la geometría de la hoja (carta menos márgenes
+# = 720 px útiles) y una fuente de 0.60 em por carácter, la más ancha que
+# puede tocarle al contenedor (monoespaciada de respaldo): con Arial caben más.
+# La ruta más larga de producción mide 26 caracteres (443 vuelos al
+# 22-dic-2026) y el ejemplo del Excel de la oficina, 37. Una ruta que pase del
+# límite NO se recorta: baja a 8 px y, si aun así no cabe, se parte en dos
+# líneas (es el único renglón que puede salir más alto).
+_RUTA_UNA_LINEA = {7: 40, 5: 60}
 
 
 def _fecha_corta(s: str | None) -> str:
@@ -115,6 +132,12 @@ def _tiras_normalizadas(r: BitacoraTacoRequest) -> list[BitacoraTira]:
     ]
 
 
+def _celda_ruta(ruta: str, cols: int) -> str:
+    """Celda RUTA: una línea; la que no cabe se achica (jamás se recorta)."""
+    clase = "r larga" if len(ruta) > _RUTA_UNA_LINEA[cols] else "r"
+    return f"<td class='{clase}'>{escape(ruta)}</td>"
+
+
 def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
     """Una tira = encabezado + nota + tabla + pie, en su propia página."""
     anio = _anio(r.desde, t.filas)
@@ -131,7 +154,7 @@ def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
             "<th style='width:44px'>Tiempo<br/>de vuelo</th>"
             "<th style='width:62px'>Tacómetro<br/>final</th>"
             f"<th style='width:70px'>{etq}<br/>final</th>"
-            "<th>Ruta</th>"
+            "<th class='r'>Ruta</th>"
             "</tr>"
         )
         filas = "".join(
@@ -142,7 +165,7 @@ def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
             f"<td class='n'>{_num(f.horas)}</td>"
             f"<td class='n'>{_num(f.taco_final)}</td>"
             f"<td class='n'>{_tiempo(f.tiempo_final)}</td>"
-            f"<td class='r'>{escape(f.ruta)}</td>"
+            f"{_celda_ruta(f.ruta, 7)}"
             "</tr>"
             for f in t.filas
         )
@@ -155,7 +178,7 @@ def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
             "<th style='width:66px'>Tacómetro<br/>inicial</th>"
             "<th style='width:44px'>Horas</th>"
             "<th style='width:66px'>Tacómetro<br/>final</th>"
-            "<th>Ruta</th>"
+            "<th class='r'>Ruta</th>"
             "</tr>"
         )
         filas = "".join(
@@ -164,7 +187,7 @@ def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
             f"<td class='n'>{_num(f.taco_inicial)}</td>"
             f"<td class='n'>{_num(f.horas)}</td>"
             f"<td class='n'>{_num(f.taco_final)}</td>"
-            f"<td class='r'>{escape(f.ruta)}</td>"
+            f"{_celda_ruta(f.ruta, 5)}"
             "</tr>"
             for f in t.filas
         )
@@ -180,7 +203,7 @@ def _tira_html(t: BitacoraTira, r: BitacoraTacoRequest, primera: bool) -> str:
         rango = f"{_fecha_larga(r.desde)} — {_fecha_larga(r.hasta)}"
     generado = _fecha_larga(r.generado) if r.generado else ""
     nota = f"<div class='nota'>{escape(t.nota)}</div>" if t.nota else ""
-    clases = f"tira ancho-{cols}" + ("" if primera else " salto")
+    clases = "tira" + ("" if primera else " salto")
 
     return f"""<section class="{clases}">
   <div class="head">
@@ -200,28 +223,31 @@ def _build_html(r: BitacoraTacoRequest) -> str:
     tiras = _tiras_normalizadas(r)
     cuerpo = "\n".join(_tira_html(t, r, primera=i == 0) for i, t in enumerate(tiras))
 
-    # Cada tira es angosta a propósito (como el área de impresión de la
-    # plantilla): cabe en la página del libro tras recortarla. Cada tira va en
-    # su propia página; el thead se repite solo en cada página (WeasyPrint).
+    # Cada tira va en su propia página y a TODO el ancho útil: las columnas
+    # de números conservan su ancho y RUTA se lleva el resto, en una línea
+    # (renglones parejos para recortar y pegar; lo que sobra a la derecha de
+    # la ruta se recorta sin perder nada, por eso RUTA va alineada a la
+    # izquierda también en su encabezado). El thead se repite solo en cada
+    # página (WeasyPrint).
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><style>
   @page {{ size: letter; margin: 36px 40px; }}
   * {{ font-family: 'Helvetica Neue', Arial, sans-serif; color: {_NAVY}; }}
   .tira.salto {{ page-break-before: always; }}
-  .ancho-7 .head, .ancho-7 .nota, .ancho-7 table, .ancho-7 .pie {{ width: 520px; }}
-  .ancho-5 .head, .ancho-5 .nota, .ancho-5 table, .ancho-5 .pie {{ width: 440px; }}
   .head {{ display: flex; justify-content: space-between;
            align-items: baseline; margin-bottom: 6px; }}
   .titulo {{ font-size: 12px; font-weight: 800; }}
   .sub {{ font-size: 9px; color: #627d98; }}
   .nota {{ font-size: 9px; color: #627d98; margin: -2px 0 5px; }}
-  table {{ border-collapse: collapse; font-size: 10px; }}
+  table {{ border-collapse: collapse; font-size: 10px; width: 100%; }}
   th, td {{ border: 1px solid #9aa8b5; padding: 2.5px 6px; }}
   th {{ background: #f0f4f8; font-size: 8.5px; text-transform: uppercase;
         letter-spacing: .4px; text-align: center; }}
   td.c {{ text-align: center; white-space: nowrap; }}
   td.n {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-  td.r {{ text-transform: lowercase; }}
+  th.r {{ text-align: left; }}
+  td.r {{ text-transform: lowercase; white-space: nowrap; }}
+  td.r.larga {{ font-size: 8px; white-space: normal; }}
   .muted {{ color: #829ab1; }}
   .pie {{ font-size: 8px; color: #829ab1; margin-top: 4px; }}
 </style></head><body>

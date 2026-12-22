@@ -2861,6 +2861,37 @@ UNITARIO MXN» /
   × 0 motores» en un periodo anterior al «a partir de»: los números serían
   correctos y el texto raro). Tests: última sección de
   `tests/test_balance_reserva_overhaul.py`.
+- **Bitácora de tacómetros: la tira a TODO el ancho y la RUTA en una línea
+  (22-dic-2026).** Pedido de la oficina con la foto de su Excel de siempre:
+  «adecuar el apartado de la ruta para la impresión de bitácoras, para que
+  sea más amplio y no desfase los demás renglones». Las tiras se recortan y
+  se pegan en el libro físico: un renglón más alto que los demás las
+  descuadra. La tira medía 520 px (440 sin tiempos) a propósito, a RUTA le
+  quedaban ~70 px y «cun-sobrevuelo-cun» (18 caracteres) se partía en TRES
+  líneas; «cun-czm-cza-czm-cun», en dos. Hoy (`bitacora_taco_pdf._build_html`)
+  la tabla va a `width: 100%` de la hoja (carta menos márgenes = 720 px
+  útiles), las columnas de números conservan su ancho (`th style='width'`)
+  y RUTA se queda con el resto en UNA línea (`td.r { white-space: nowrap }`,
+  ~270 px con tiempos y ~430 sin ellos), alineada a la izquierda con su
+  encabezado (`th.r`): lo que sobra a la derecha se recorta con tijera. Ya no
+  existen las clases `ancho-7` / `ancho-5`. `_RUTA_UNA_LINEA = {7: 40, 5: 60}`
+  = caracteres que caben a 10 px por número de columnas; la ruta que pase
+  (`_celda_ruta` ⇒ clase `r larga`) baja a 8 px y, si aun así no cabe, se
+  parte en dos líneas: **jamás se recorta** (es una bitácora). Hoy no existe
+  ninguna: la ruta más larga de producción mide 26 caracteres
+  («cun-pce-sobrevuelo-pce-cun», 443 vuelos con tacómetro al 22-dic-2026) y
+  la más larga del Excel de la oficina, 37. **El límite se midió con la fuente más
+  ancha que le puede tocar al contenedor**: el Dockerfile no instala fuentes
+  y `'Helvetica Neue', Arial` cae a la sans de fontconfig (DejaVu, ~0.60 em
+  por carácter); no se incrustó Arimo para no cambiar la letra del documento
+  sin que lo pidan. **WeasyPrint no corre en local**: se midió el HTML real
+  de `_build_html` en Chrome a 736 px con tres fuentes (Arial, Courier New
+  como proxy de 0.60 em y Verdana): tabla de 720 px exactos sin desbordar y
+  todos los renglones de 17–18 px hasta 40 caracteres. Si se agrega una
+  columna o se cambia el tamaño de letra, se vuelve a medir y se ajusta
+  `_RUTA_UNA_LINEA`. El API (`aircraft.service#bitacoraTacoPdf`, que arma la
+  ruta) y el panel no cambian: aquí solo se pinta. Tests:
+  `tests/test_bitacora_taco_pdf.py` (sección «RUTA ancha y en una línea»).
 
 ## Conciliación
 

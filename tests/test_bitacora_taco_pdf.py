@@ -139,8 +139,8 @@ def test_tres_tiras_pintan_tres_tablas_una_por_pagina() -> None:
     # Salto de página en todas menos la primera.
     assert "page-break-before: always" in html
     assert "salto" not in secciones[0].split(">", 1)[0]
-    assert 'class="tira ancho-5 salto"' in secciones[1]
-    assert 'class="tira ancho-7 salto"' in secciones[2]
+    assert 'class="tira salto"' in secciones[1]
+    assert 'class="tira salto"' in secciones[2]
 
     # 7 columnas con tiempo (etiqueta propia), 5 sin tiempo.
     assert len(_TH.findall(secciones[0])) == 7
@@ -213,6 +213,107 @@ def test_tiras_mandan_sobre_filas_legadas() -> None:
         "Bitácora de hélice",
     ]
     assert "motor–hélice" not in _build_html(BitacoraTacoRequest.model_validate(payload))
+
+
+# ------------------------------------------------ RUTA ancha y en una línea
+#
+# 22-dic-2026, pedido de la oficina con la foto de su Excel: «adecuar el
+# apartado de la ruta para la impresión de bitácoras, para que sea más amplio
+# y no desfase los demás renglones». La tira medía 520 px (440 sin tiempos), a
+# RUTA le quedaban ~70 px y «cun-sobrevuelo-cun» se partía en TRES líneas: los
+# renglones salían de distinto alto. WeasyPrint no corre en local, así que
+# aquí se congela el HTML/CSS; el alto parejo se midió en Chrome con la
+# geometría de la hoja (720 px útiles) y tres fuentes.
+
+
+def _css(html: str) -> str:
+    return html.split("<style>", 1)[1].split("</style>", 1)[0]
+
+
+def _payload_rutas(rutas: list[str]) -> dict:
+    """Las tres tiras del caso PEV con una fila por ruta."""
+    payload = _payload_tiras()
+    for t in payload["tiras"]:
+        t["filas"] = [dict(_fila(343.0, 345.2), ruta=r) for r in rutas]
+    return payload
+
+
+def test_tira_a_todo_el_ancho_con_la_ruta_en_una_linea() -> None:
+    html = _build_html(BitacoraTacoRequest.model_validate(_payload_tiras()))
+    css = _css(html)
+    secciones = _secciones(html)
+
+    # La tabla ocupa el ancho útil de la hoja: ya no hay tira angosta.
+    assert re.search(r"\btable \{[^}]*width: 100%;", css)
+    assert "520px" not in html and "440px" not in html
+    assert "ancho-7" not in html and "ancho-5" not in html
+
+    # Las columnas de números conservan su ancho: lo que sobra es de RUTA.
+    anchos = re.compile(r"<th style='width:(\d+)px'>")
+    assert anchos.findall(secciones[0]) == ["52", "62", "70", "44", "62", "70"]
+    assert anchos.findall(secciones[1]) == ["58", "66", "44", "66"]
+
+    # RUTA no se parte y va a la izquierda, encabezado incluido (lo que sobra
+    # a la derecha se recorta con tijera sin perder nada).
+    assert re.search(r"td\.r \{[^}]*white-space: nowrap;", css)
+    assert re.search(r"th\.r \{[^}]*text-align: left;", css)
+    assert html.count("<th class='r'>Ruta</th>") == 3
+    assert html.count("<td class='r'>cun-hol-cun</td>") == 6
+
+
+def test_rutas_reales_caben_en_una_linea_en_todas_las_tiras() -> None:
+    rutas = [
+        # Las de la foto de la oficina, que salían en dos y tres líneas.
+        "cun-czm-cza-czm-cun",
+        "cun-sobrevuelo-cun",
+        # Las más largas de producción (443 vuelos al 22-dic-2026: 26 máx.).
+        "cun-pce-sobrevuelo-pce-cun",
+        "cun-cet-mhl-cet-czm-mid",
+        "cun-mid-czm-pce-mid-cun",
+        "mid-sobrevuelo-mid-ptu",
+        # La más larga del Excel de ejemplo de la oficina (37).
+        "cun-ctm-mid-cun-ctm-sobre vlo tqo-cun",
+    ]
+    html = _build_html(BitacoraTacoRequest.model_validate(_payload_rutas(rutas)))
+    for ruta in rutas:
+        assert html.count(f"<td class='r'>{ruta}</td>") == 3, ruta
+    assert "larga" not in html.split("</style>", 1)[1]
+
+
+def test_ruta_fuera_de_serie_se_achica_pero_nunca_se_recorta() -> None:
+    cabe_7 = "-".join(["cun"] * 10) + "x"  # 40: el límite con 7 columnas
+    pasa_7 = "-".join(["cun"] * 11) + "-x"  # 45: ya no cabe con 7, sí con 5
+    cabe_5 = "-".join(["cun"] * 15) + "x"  # 60: el límite con 5 columnas
+    pasa_5 = "-".join(["cun"] * 15) + "xx"  # 61: no cabe en ninguna
+    assert [len(r) for r in (cabe_7, pasa_7, cabe_5, pasa_5)] == [40, 45, 60, 61]
+
+    html = _build_html(
+        BitacoraTacoRequest.model_validate(_payload_rutas([cabe_7, pasa_7, cabe_5, pasa_5]))
+    )
+    siete, cinco = _secciones(html)[0], _secciones(html)[1]
+    assert len(_TH.findall(siete)) == 7 and len(_TH.findall(cinco)) == 5
+
+    assert f"<td class='r'>{cabe_7}</td>" in siete
+    assert f"<td class='r larga'>{pasa_7}</td>" in siete
+    assert f"<td class='r larga'>{cabe_5}</td>" in siete
+    assert f"<td class='r larga'>{pasa_5}</td>" in siete
+
+    assert f"<td class='r'>{cabe_7}</td>" in cinco
+    assert f"<td class='r'>{pasa_7}</td>" in cinco
+    assert f"<td class='r'>{cabe_5}</td>" in cinco
+    assert f"<td class='r larga'>{pasa_5}</td>" in cinco
+
+    # La larga baja de tamaño y es la ÚNICA que puede partirse en dos líneas:
+    # el texto va completo (una bitácora no se recorta).
+    assert re.search(r"td\.r\.larga \{[^}]*font-size: 8px;[^}]*white-space: normal;", _css(html))
+
+
+def test_legado_tambien_va_a_todo_el_ancho() -> None:
+    for formato in ("MOTOR_HELICE", "PLANEADOR"):
+        html = _build_html(BitacoraTacoRequest.model_validate(_payload_legado(formato)))
+        assert re.search(r"\btable \{[^}]*width: 100%;", _css(html))
+        assert "<td class='r'>cun-mid-cun</td>" in html
+        assert "<th class='r'>Ruta</th>" in html
 
 
 # --------------------------------------------------------------- payload LEGADO
